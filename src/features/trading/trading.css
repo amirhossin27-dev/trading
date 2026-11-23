@@ -2329,3 +2329,65 @@
     transition: none;
   }
 }
+
+/* The standalone desktop keeps both sidebars in the viewport while their contents scroll. */
+.tr-desktop .mk-layout {
+  gap: clamp(10px, 1.2vw, 20px);
+}
+
+.tr-desktop .mk-watch {
+  flex: 0 0 clamp(230px, 23%, 360px);
+  box-sizing: border-box;
+  max-height: none;
+  padding: 0 0 0 clamp(10px, 1.2vw, 18px);
+  border-top: 0;
+  border-left: 1px solid var(--border);
+}
+
+.tr-desktop .mk-head {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.tr-desktop .mk-ranges {
+  display: inline-flex;
+  width: auto;
+  gap: 2px;
+  padding: 0;
+  background: transparent;
+}
+
+.tr-desktop .mk-ranges button {
+  min-width: 29px;
+  min-height: 26px;
+  padding: 2px 6px;
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+  border-radius: 5px;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 550;
+}
+
+.tr-desktop .mk-ranges button:hover {
+  color: var(--text-strong);
+}
+
+.tr-desktop .mk-ranges button[aria-pressed='true'] {
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.tr-desktop .mk-edit-lines {
+  display: grid;
+  gap: 4px;
+  max-height: min(38vh, 280px);
+  overflow-y: auto;
+}
+
+.tr-desktop .mk-edit-lines button {
+  padding: 6px 8px;
+  text-align: left;
+  font-size: 12px;
+}

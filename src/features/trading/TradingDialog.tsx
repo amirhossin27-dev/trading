@@ -24,8 +24,9 @@ export function TradingDialog({ open, onClose, label, closeLabel, className = ''
     document.body.style.overflow = 'hidden'
     const panel = panelRef.current!
     panel.querySelector<HTMLElement>('[data-dialog-close]')?.focus({ preventScroll: true })
-    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled), select:not(:disabled), a[href], details > summary:first-of-type, [tabindex="0"]')]
+    const focusable = () => [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), input:not(:disabled):not([type="hidden"]), select:not(:disabled), textarea:not(:disabled), a[href], details > summary:first-of-type, [tabindex="0"]')]
       .filter((element) => {
+        if (element.hasAttribute('tabindex') && element.tabIndex < 0) return false
         if (element.closest('[inert], [hidden], [aria-hidden="true"]')) return false
         // A closed disclosure only exposes its first direct summary; an open nested disclosure can still be hidden by it.
         for (let ancestor = element.parentElement; ancestor && ancestor !== panel; ancestor = ancestor.parentElement) {

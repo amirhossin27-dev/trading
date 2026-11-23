@@ -151,3 +151,17 @@ describe('market preferences', () => {
     expect(result.active).toBe('hbar')
   })
 })
+
+it('keeps valid line settings, repairs malformed fields and retains unstyled legacy drawings', () => {
+  const oldLine = { id: 'old', kind: 'hline', t1: 100, p1: 1, t2: 100, p2: 1 }
+  const style = {
+    color: '#112233', dash: 'dotted', width: 9, opacity: '0', textColor: 'url(x)', text: 'Test',
+    visibility: { hours: { enabled: false, min: 15, max: 3 }, minutes: { enabled: true, min: 5, max: 15 } },
+  }
+  const drawings = sanitizePrefs({ drawings: { btc: [oldLine, { ...oldLine, id: 'new', style }] } }).drawings.btc
+  expect(drawings[0]).toEqual(oldLine)
+  expect(drawings[1].style).toMatchObject({
+    color: '#112233', dash: 'dotted', width: 2, opacity: 100, textColor: '#359cdb', text: 'Test',
+    visibility: { hours: { enabled: false, min: 1, max: 24 }, minutes: { enabled: true, min: 5, max: 15 } },
+  })
+})

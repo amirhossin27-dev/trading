@@ -57,3 +57,16 @@ it('includes history actions in the focus loop after the history is expanded', a
   expect(tab.defaultPrevented).toBe(true)
   expect(document.activeElement).toBe(close)
 })
+
+it('includes the label textarea and skips inactive tabs at the focus-loop boundary', () => {
+  render(<TradingDialog open onClose={vi.fn()} label="Edit line" closeLabel="Close">
+    <textarea aria-label="Caption" />
+    <button type="button" role="tab" tabIndex={-1}>Inactive tab</button>
+  </TradingDialog>)
+  const close = screen.getByRole('button', { name: 'Close' })
+  const caption = screen.getByRole('textbox', { name: 'Caption' })
+  fireEvent.keyDown(close, { key: 'Tab', shiftKey: true })
+  expect(document.activeElement).toBe(caption)
+  fireEvent.keyDown(caption, { key: 'Tab' })
+  expect(document.activeElement).toBe(close)
+})

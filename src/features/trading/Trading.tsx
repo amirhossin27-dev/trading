@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { ReactNode } from 'react'
 import './trading.css'
 import type { Language } from '../../types/platform'
@@ -6,6 +6,8 @@ import { localeFor } from '../overview/overviewCopy'
 import { tradingCopy } from './tradingCopy'
 import { AssetLogo } from './AssetLogo'
 import { TradingDialog } from './TradingDialog'
+import { MarketStatistics } from './MarketStatistics'
+import { LineEditor } from './LineEditor'
 import { Watchlist } from './Watchlist'
 import { AlarmControls } from './AlarmControls'
 import type { AlertEvent } from './alertService'
@@ -74,10 +76,22 @@ function ToolIcon({ tool }: { tool: Tool | 'clear' }) {
 
 const drawingTools: Tool[] = ['cursor', 'trend', 'hline', 'fib', 'measure']
 
-function WatchlistLayer({ embedded, open, onClose, label, closeLabel, children }: {
-  embedded: boolean; open: boolean; onClose: () => void; label: string; closeLabel: string; children: ReactNode
+const desktopQuery = '(min-width: 921px) and (pointer: fine)'
+
+function subscribeDesktop(onChange: () => void) {
+  const media = window.matchMedia?.(desktopQuery)
+  media?.addEventListener('change', onChange)
+  return () => media?.removeEventListener('change', onChange)
+}
+
+function desktopSnapshot() {
+  return window.matchMedia?.(desktopQuery).matches ?? false
+}
+
+function WatchlistLayer({ docked, open, onClose, label, closeLabel, children }: {
+  docked: boolean; open: boolean; onClose: () => void; label: string; closeLabel: string; children: ReactNode
 }) {
-  return embedded ? children : <TradingDialog open={open} onClose={onClose} label={label} closeLabel={closeLabel} className="mk-watch-overlay">{children}</TradingDialog>
+  return docked ? children : <TradingDialog open={open} onClose={onClose} label={label} closeLabel={closeLabel} className="mk-watch-overlay">{children}</TradingDialog>
 }
 
 /** A number with its sign, formatted like the price. */
@@ -89,6 +103,10 @@ function signed(format: Intl.NumberFormat, value: number) {
 export function Trading({ language, embedded = false, settingsControl }: { language: Language; embedded?: boolean; settingsControl?: ReactNode }) {
   const t = tradingCopy(language)
   const locale = localeFor(language)
+  const wideDesktop = useSyncExternalStore(subscribeDesktop, desktopSnapshot, () => false)
+  const desktop = !embedded && wideDesktop
+  const docked = embedded || desktop
+  const [editId, setEditId] = useState<string | null>(null)
   const [prefs, setPrefs] = useState<MarketPrefs>(readPrefs)
   const [alertView, setAlertView] = useState<(ChartView & { event: AlertEvent }) | null>(null)
   const [tool, setTool] = useState<Tool>('cursor')
@@ -116,12 +134,19 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
   const chartView = alertView ?? prefs
   // A drawing tool belongs to one chart: another market starts with the cursor again.
   const [toolAsset, setToolAsset] = useState(asset.id)
+  const [previousDesktop, setPreviousDesktop] = useState(desktop)
+  if (desktop !== previousDesktop) {
+    setPreviousDesktop(desktop)
+    setWatchOpen(false)
+    setEditId(null)
+  }
   if (toolAsset !== asset.id) {
+    setEditId(null)
     setToolAsset(asset.id)
     setTool('cursor')
   }
   // The prices do not depend on the order of the list: moving a row must not start new requests.
-  const marketKey = [...new Set([asset.id, ...(embedded || watchOpen ? visibleIds : [])])].sort().join(',')
+  const marketKey = [...new Set([asset.id, ...(docked || watchOpen ? visibleIds : [])])].sort().join(',')
   const quoteAssets = useMemo(() => marketKey.split(',').map((id) => id === asset.id ? asset : assetById(id, prefs.extras)).filter((item): item is MarketAsset => item !== undefined), [marketKey, prefs.extras, asset])
   const spec = seriesSpec(chartView.kind, chartView.range, chartView.timeframe, asset.source)
   const requestKey = `${asset.id}|${spec.interval}|${spec.limit}|${retryCount}`
@@ -213,6 +238,23 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
 
   const drawings = prefs.drawings[asset.id] ?? []
 
+  const editedLine = desktop ? drawings.find(drawing => drawing.id === editId) : undefined
+  const editableLines = desktop ? drawings.filter(drawing => drawing.kind === 'hline' || drawing.kind === 'trend') : []
+
+  function editLine(drawing: Drawing) {
+    if (toolsOpen) toolsRef.current?.querySelector<HTMLButtonElement>('.mk-tools-trigger')?.focus()
+    setToolsOpen(false)
+    setEditId(drawing.id)
+  }
+
+  function saveLine(line: Drawing) {
+    setPrefs(current => {
+      const lines = current.drawings[asset.id] ?? []
+      return { ...current, drawings: { ...current.drawings, [asset.id]: lines.map(item => item.id === line.id ? line : item) } }
+    })
+    setEditId(null)
+  }
+
   function selectTab(id: string) {
     setAlertView(null)
     update({ active: id })
@@ -265,9 +307,10 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
   </div>
 
   return (
-    <section className={`tr-page${embedded ? ' tr-embedded' : ' tr-standalone'}`}>
+    <section className={`tr-page${embedded ? ' tr-embedded' : desktop ? ' tr-standalone tr-desktop' : ' tr-standalone'}`}>
       <article className={`panel mk-card is-${trend}`}>
         <div className="mk-layout">
+          {desktop && <MarketStatistics asset={asset} language={language} />}
           <div className="mk-main">
             <div className="mk-head">
               <div className="mk-identity">
@@ -285,7 +328,7 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
                 <strong>{price !== null ? money.format(price) : '—'}</strong>
                 {change !== null && <span className={`mk-change is-${trend}`} title={rangeName}>{absoluteChange !== null && <span className="mk-change-abs">{signed(priceFormat, absoluteChange)}</span>} {percent.format(change)}</span>}
               </div>
-              {!embedded && <button type="button" className="mk-watch-trigger" aria-label={`${t.openWatchlist} (${prefs.tabs.length})`} aria-haspopup="dialog" aria-expanded={watchOpen} onClick={() => { setWatchOpen(true); setOptionsOpen(false); setToolsOpen(false); setIndicatorsOpen(false) }}>
+              {!docked && <button type="button" className="mk-watch-trigger" aria-label={`${t.openWatchlist} (${prefs.tabs.length})`} aria-haspopup="dialog" aria-expanded={watchOpen} onClick={() => { setWatchOpen(true); setOptionsOpen(false); setToolsOpen(false); setIndicatorsOpen(false) }}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" /></svg>
               </button>}
             </div>
@@ -318,6 +361,7 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
                     hasVolume={hasVolume}
                     drawings={drawings}
                     onDrawingsChange={setDrawings}
+                    onEditDrawing={desktop ? editLine : undefined}
                     tool={tool}
                     onToolChange={setTool}
                     locale={locale}
@@ -348,7 +392,14 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
               </div>
               <div className="mk-menu" ref={toolsRef}>
                 <button type="button" className={`mk-menu-button mk-tools-trigger${tool !== 'cursor' ? ' has-value' : ''}`} aria-label={t.toolsButton} aria-expanded={toolsOpen} onClick={() => { setToolsOpen((open) => !open); setOptionsOpen(false); setIndicatorsOpen(false) }}><ToolIcon tool={tool} /><span>{t.toolsButton}</span></button>
-                {toolsOpen && <div className="mk-popover mk-tool-popover">{drawingControls}</div>}
+                {toolsOpen && <div className="mk-popover mk-tool-popover">
+                  {drawingControls}
+                  {editableLines.length > 0 && <div className="mk-edit-lines">
+                    {editableLines.map((line, index) => <button type="button" key={line.id} onClick={() => editLine(line)}>
+                      {t.editLine(t.tools[line.kind], editableLines.length > 1 ? index + 1 : undefined)}
+                    </button>)}
+                  </div>}
+                </div>}
               </div>
               {indicatorMenu}
               <AlarmControls asset={asset} currency={asset.source === 'binance' ? 'USD' : quote?.currency ?? series?.currency ?? ''} language={language} onOpen={openAlarm} />
@@ -357,7 +408,7 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
 
           </div>
 
-          <WatchlistLayer embedded={embedded} open={watchOpen} onClose={() => setWatchOpen(false)} label={t.watchlist} closeLabel={t.closeWatchlist}>
+          <WatchlistLayer docked={docked} open={watchOpen} onClose={() => setWatchOpen(false)} label={t.watchlist} closeLabel={t.closeWatchlist}>
             <Watchlist
               prefs={prefs}
               setPrefs={setPrefs}
@@ -367,8 +418,8 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
               onVisibleChange={setVisibleIds}
               labels={t}
               locale={locale}
-              overlay={!embedded}
-              footer={!embedded && (
+              overlay={!docked}
+              footer={!docked && (
                 <div className="mk-watch-footer">
                   <button type="button" className="mk-current" aria-label={`${t.backToChart}: ${asset.name}`} onClick={() => setWatchOpen(false)}>
                     <AssetLogo asset={asset} size={28} />
@@ -383,6 +434,7 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
           </WatchlistLayer>
         </div>
       </article>
+      {editedLine && <LineEditor key={editedLine.id} drawing={editedLine} language={language} currency={currency} onSave={saveLine} onClose={() => setEditId(null)} />}
     </section>
   )
 }

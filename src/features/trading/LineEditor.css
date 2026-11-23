@@ -1,0 +1,117 @@
+.mk-line-editor.is-open .tr-overlay-panel {
+  inset: 50% auto auto 50%;
+  transform: translate(-50%, -50%);
+  width: min(414px, calc(100vw - 24px));
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 17px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--button-bg);
+  color: var(--text-strong);
+  font-size: 14px;
+}
+
+.mk-line-editor h2 {
+  margin: 0 36px 14px 0;
+  font-size: 18px;
+}
+
+.mk-line-editor .tr-dialog-close {
+  top: 8px;
+  right: 8px;
+  width: 34px;
+  height: 34px;
+}
+
+.le-tabs, .le-footer, .le-footer > div, .le-opacity {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.le-tabs { margin-bottom: 12px; }
+
+.le-tabs button, .le-footer button {
+  padding: 5px 9px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--button-bg);
+  color: var(--text);
+  font: inherit;
+  cursor: pointer;
+}
+
+.le-tabs [aria-selected="true"] {
+  border-color: var(--accent);
+  color: var(--accent-strong);
+}
+
+.mk-line-editor [role="tabpanel"] > label {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin: 9px 0;
+}
+
+.mk-line-editor :is(input, select, textarea) {
+  accent-color: var(--accent);
+  color: var(--text);
+  font: inherit;
+}
+
+.mk-line-editor :is(input[type="number"], input[type="datetime-local"], select, textarea, input[type="color"]) {
+  box-sizing: border-box;
+  max-width: 65%;
+  min-width: 0;
+  padding: 4px 6px;
+  background: var(--button-bg);
+  border: 1px solid var(--border);
+  border-radius: 5px;
+}
+
+.mk-line-editor input[type="color"] { width: 44px; height: 28px; padding: 2px; }
+.mk-line-editor textarea { resize: vertical; width: 65%; }
+.mk-line-editor input[type="range"] { width: min(105px, 23vw); }
+.le-opacity { justify-content: flex-end; }
+.le-opacity output { font-variant-numeric: tabular-nums; }
+
+.le-palette {
+  display: grid;
+  grid-template-columns: repeat(10, minmax(0, 1fr));
+  gap: 4px;
+  margin: 0 0 8px;
+  padding: 0;
+  border: 0;
+}
+
+.le-palette legend { padding: 0; margin-bottom: 5px; }
+.le-palette label { position: relative; height: 22px; cursor: pointer; }
+.le-palette input { position: absolute; inset: 0; opacity: 0; margin: 0; width: 100%; height: 100%; cursor: pointer; }
+.le-palette span { display: block; height: 100%; border-radius: 4px; box-sizing: border-box; border: 1px solid color-mix(in srgb, var(--text) 35%, transparent); }
+.le-palette input:checked + span { outline: 2px solid var(--accent); outline-offset: 0; }
+.le-palette input:focus-visible + span { outline: 3px double var(--text-strong); outline-offset: 1px; }
+.le-bounds {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 58px 10px 58px;
+  align-items: center;
+  gap: 5px;
+  margin: 5px 0;
+  min-height: 28px;
+}
+.le-bounds label { display: flex; align-items: center; gap: 6px; }
+.mk-line-editor .le-bounds input[type="number"] { width: 100%; max-width: 100%; }
+
+.le-footer { margin-top: 16px; justify-content: space-between; }
+.le-footer > div:last-child { margin-left: auto; }
+.le-footer .le-ok { background: var(--accent); border-color: var(--accent); color: #fff; }
+.le-status { margin: 6px 0 0; font-size: 12px; color: var(--text-muted); }
+.le-status:empty { margin: 0; }
+
+@media (pointer: coarse) {
+  .le-tabs button, .le-footer button { min-height: 36px; }
+  .le-palette label { height: 27px; }
+}

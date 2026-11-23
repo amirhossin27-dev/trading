@@ -1,6 +1,8 @@
 /** What the user set up in the market widget (lists, chart type, time unit, indicators, drawings). Kept in this browser. */
 import { assetById, assetGroups, defaultAssetId } from './marketAssets'
 import type { StoredAsset } from './marketAssets'
+import { readLineStyle } from './lineStyle'
+import type { LineStyle } from './lineStyle'
 import { lineRanges, timeframes } from './marketData'
 import type { ChartKind, LineRange, Timeframe } from './marketData'
 
@@ -13,6 +15,7 @@ export type DrawingKind = 'trend' | 'hline' | 'fib'
 export interface Drawing {
   id: string
   kind: DrawingKind
+  style?: LineStyle
   t1: number
   p1: number
   t2: number
@@ -141,7 +144,9 @@ function toDrawing(value: unknown): Drawing | null {
   const { id, kind, t1, p1, t2, p2 } = value
   if (typeof id !== 'string' || (kind !== 'trend' && kind !== 'hline' && kind !== 'fib')) return null
   if (![t1, p1, t2, p2].every((item) => typeof item === 'number' && Number.isFinite(item))) return null
-  return { id, kind, t1: t1 as number, p1: p1 as number, t2: t2 as number, p2: p2 as number }
+  if (![t1, t2].every((time) => Number.isFinite(new Date(time as number).getTime()))) return null
+  const style = kind !== 'fib' && isRecord(value.style) ? { style: readLineStyle(value.style) } : {}
+  return { id, kind, t1: t1 as number, p1: p1 as number, t2: t2 as number, p2: p2 as number, ...style }
 }
 
 const extraIdPattern = /^yf:[A-Za-z0-9.^=\-_]{1,24}$/

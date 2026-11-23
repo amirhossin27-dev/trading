@@ -1,7 +1,9 @@
 import { memo, useEffect, useId, useMemo, useRef, useState } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import { bollinger, distanceToSegment, ema, fibonacciLevels, fibonacciPrice, indexToTime, niceTicks, priceFormatter, rsi, sma, timeToIndex, timeTicks } from './chartMath'
 import type { Candle, Series } from './chartMath'
+import { lineVisible } from './lineStyle'
+import type { LineStyle } from './lineStyle'
 import { indicatorColors } from './indicatorColors'
 import type { ChartKind } from './marketData'
 import type { Drawing, IndicatorId } from './marketPrefs'
@@ -129,6 +131,8 @@ interface PriceChartProps {
   hasVolume: boolean
   drawings: Drawing[]
   onDrawingsChange: (next: Drawing[]) => void
+  /** Desktop standalone supports line configuration. */
+  onEditDrawing?: (drawing: Drawing) => void
   tool: Tool
   onToolChange: (tool: Tool) => void
   locale: string
@@ -152,6 +156,24 @@ function Badge({ x, y, text, anchor = 'middle', tone }: { x: number; y: number; 
       <rect x={left} y={y - 9} width={width} height={18} rx={4} style={tone ? { fill: tone } : undefined} />
       <text x={left + width / 2} y={y + 4} textAnchor="middle">{text}</text>
     </g>
+  )
+}
+
+function LineCaption({ style, x1, y1, x2, y2 }: { style: LineStyle; x1: number; y1: number; x2: number; y2: number }) {
+  // Left and right follow the screen, including lines drawn backwards in time.
+  const leftFirst = x1 <= x2
+  const positions = { left: leftFirst ? 0 : 1, right: leftFirst ? 1 : 0, center: 0.5 }
+  const fraction = positions[style.align]
+  const x = x1 + (x2 - x1) * fraction + (style.align === 'left' ? 3 : style.align === 'right' ? -3 : 0)
+  const y = y1 + (y2 - y1) * fraction
+  const rows = style.text.split(/\r?\n/)
+  const spacing = style.textSize * 1.2
+  const firstY = style.vertical === 'below' ? y + style.textSize + 3 : y - 5 - (rows.length - 1) * spacing
+  return (
+    <text x={x} y={firstY} textAnchor={style.align === 'left' ? 'start' : style.align === 'right' ? 'end' : 'middle'}
+      style={{ fill: style.textColor, fontSize: style.textSize, fontWeight: style.bold ? 'bold' : 'normal', fontStyle: style.italic ? 'italic' : 'normal' }}>
+      {rows.length === 1 ? rows[0] : rows.map((row, index) => <tspan key={index} x={x} y={firstY + spacing * index}>{row}</tspan>)}
+    </text>
   )
 }
 
@@ -312,7 +334,7 @@ const SubPanel = memo(function SubPanel({ id, top, height, candles, from, to, st
   )
 })
 
-export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indicators, hasVolume, drawings, onDrawingsChange, tool, onToolChange, locale, labels, digits, alarmTarget }: PriceChartProps) {
+export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indicators, hasVolume, drawings, onDrawingsChange, onEditDrawing, tool, onToolChange, locale, labels, digits, alarmTarget }: PriceChartProps) {
   const gradientId = useId()
   const clipId = useId()
   const plotClipId = useId()
@@ -337,6 +359,7 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
   const axisRef = useRef<AxisDrag | null>(null)
   const axisTapRef = useRef<{ axis: 'x' | 'y'; time: number } | null>(null)
   const panRef = useRef<{ x: number; y: number; shift: number; offset: number } | null>(null)
+  const lastPointerType = useRef('mouse')
   const downRef = useRef<{ x: number; y: number } | null>(null)
   const touchesRef = useRef(new Map<number, { x: number; y: number }>())
   const multiTouchRef = useRef(false)
@@ -480,6 +503,10 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
   }, [candleMs, locale])
 
   // ---- drawings in screen space ----
+  const visibleDrawings = useMemo(() => onEditDrawing
+    ? drawings.filter((drawing) => drawing.kind === 'fib' || lineVisible(drawing.style, candleMs))
+    : drawings, [drawings, onEditDrawing, candleMs])
+
   function locate(drawing: Drawing) {
     return { x1: xOf(timeToIndex(times, drawing.t1)), y1: yOf(drawing.p1), x2: xOf(timeToIndex(times, drawing.t2)), y2: yOf(drawing.p2) }
   }
@@ -495,7 +522,7 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
 
   /** The drawing part under a point: an end point first (the selected drawing wins), otherwise the line itself. */
   function grabAt(x: number, y: number, touch: boolean): { drawing: Drawing; part: Part } | null {
-    const ordered = [...drawings].reverse().sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))
+    const ordered = [...visibleDrawings].reverse().sort((a, b) => Number(b.id === selectedId) - Number(a.id === selectedId))
     const reach = touch ? HANDLE_HIT.touch : HANDLE_HIT.mouse
     let best: { drawing: Drawing; part: Part; distance: number } | null = null
     for (const drawing of ordered) {
@@ -524,12 +551,12 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
     return { ...original, t1: first.t, p1: first.p, t2: second.t, p2: second.p }
   }
 
-  const shownDrawings = draft ? drawings.map((item) => (item.id === draft.id ? draft : item)) : drawings
+  const shownDrawings = draft ? visibleDrawings.map((item) => (item.id === draft.id ? draft : item)) : visibleDrawings
   const selected = shownDrawings.find((item) => item.id === selectedId) ?? null
   const activePending = pending && pending.tool === tool ? pending : null
 
   // ---- interaction ----
-  function localPoint(event: PointerEvent<Element>) {
+  function localPoint(event: MouseEvent<Element>) {
     const rect = svgRef.current?.getBoundingClientRect()
     return { x: event.clientX - (rect?.left ?? 0), y: event.clientY - (rect?.top ?? 0) }
   }
@@ -721,7 +748,24 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
     setHover(null)
   }
 
+  function handleDoubleClick(event: MouseEvent<SVGRectElement>) {
+    if (tool !== 'cursor' || lastPointerType.current === 'touch') return
+    if (!onEditDrawing) {
+      if (!selected) resetView()
+      return
+    }
+    const { x, y } = localPoint(event)
+    const hit = y >= PAD_T && y <= PAD_T + mainH ? grabAt(x, y, false) : null
+    if (hit) {
+      if (hit.drawing.kind !== 'fib') {
+        setSelectedId(hit.drawing.id)
+        onEditDrawing(hit.drawing)
+      }
+    } else resetView()
+  }
+
   function handleDown(event: PointerEvent<SVGRectElement>) {
+    lastPointerType.current = event.pointerType
     if ((event.pointerType !== 'touch' && event.button !== 0) || count < 2 || axisRef.current) return
     const point = localPoint(event)
     if (event.pointerType === 'touch') {
@@ -999,6 +1043,11 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
       if (tool !== 'cursor') onToolChange('cursor')
       return
     }
+    if (event.key === 'Enter' && tool === 'cursor' && selected && selected.kind !== 'fib' && onEditDrawing) {
+      event.preventDefault()
+      onEditDrawing(selected)
+      return
+    }
     if ((event.key === 'Delete' || event.key === 'Backspace') && selected) {
       event.preventDefault()
       removeDrawing(selected.id)
@@ -1101,23 +1150,23 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
     const isSelected = drawing.id === selectedId
     const isDragged = drawing.id === draft?.id
     const className = `mk-drawing is-${drawing.kind}${isSelected ? ' is-selected' : ''}${preview ? ' is-preview' : ''}${isDragged ? ' is-dragged' : ''}`
+    const style = onEditDrawing && drawing.kind !== 'fib' ? drawing.style : undefined
     // A selected line shows larger end points: they can be dragged.
-    const handle = (cx: number, cy: number) => <circle cx={cx} cy={cy} r={isSelected ? 5.5 : 3} className={isSelected ? 'mk-handle' : undefined} />
-    if (drawing.kind === 'hline') {
+    const handle = (cx: number, cy: number) => <circle cx={cx} cy={cy} r={isSelected ? 5.5 : 3} className={isSelected ? 'mk-handle' : undefined} style={style ? { stroke: style.color } : undefined} />
+    if (drawing.kind !== 'fib') {
+      const horizontal = drawing.kind === 'hline'
+      const startX = horizontal ? PAD_L : x1
+      const endX = horizontal ? PAD_L + plotW : x2
+      const endY = horizontal ? y1 : y2
       return (
         <g key={drawing.id} className={className}>
-          <line x1={PAD_L} x2={PAD_L + plotW} y1={y1} y2={y1} />
-          {isSelected && <circle cx={PAD_L + plotW / 2} cy={y1} r={5.5} className="mk-handle" />}
-          <Badge x={PAD_L + plotW + 4} y={y1} text={fmt.format(drawing.p1)} anchor="start" tone="var(--accent)" />
-        </g>
-      )
-    }
-    if (drawing.kind === 'trend') {
-      return (
-        <g key={drawing.id} className={className}>
-          <line x1={x1} y1={y1} x2={x2} y2={y2} />
-          {handle(x1, y1)}
-          {handle(x2, y2)}
+          <line x1={startX} x2={endX} y1={y1} y2={endY} style={style && {
+            stroke: style.color, strokeWidth: style.width, opacity: style.opacity / 100,
+            strokeDasharray: style.dash === 'dashed' ? '8 5' : style.dash === 'dotted' ? '2 4' : undefined,
+          }} />
+          {style?.text && <LineCaption style={style} x1={startX} y1={y1} x2={endX} y2={endY} />}
+          {horizontal ? isSelected && handle(PAD_L + plotW / 2, y1) : <>{handle(x1, y1)}{handle(x2, y2)}</>}
+          {horizontal && !onEditDrawing && <Badge x={PAD_L + plotW + 4} y={y1} text={fmt.format(drawing.p1)} anchor="start" tone="var(--accent)" />}
         </g>
       )
     }
@@ -1211,7 +1260,7 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
 
   return (
     <div className={`mk-chart${tool !== 'cursor' ? ' is-drawing' : ''}${panning ? ' is-panning' : ''}${draft || (grab && tool === 'cursor') ? ' is-over-drawing' : ''}${scaling ? ` is-scaling-${scaling}` : ''}`} ref={wrapRef}>
-      <div className="mk-chart-focus" role="img" aria-label={`${labels.close}: ${last ? fmt.format(last.c) : '–'}`} tabIndex={0} onKeyDown={handleKey} onBlur={() => { setHover(null); setPointer(null) }}>
+      <div className="mk-chart-focus" role="img" aria-label={`${labels.close}: ${last ? fmt.format(last.c) : '–'}`} tabIndex={0} aria-keyshortcuts={onEditDrawing && selected && selected.kind !== 'fib' ? 'Enter' : undefined} onKeyDown={handleKey} onBlur={() => { setHover(null); setPointer(null) }}>
         <svg ref={svgRef} width={size.w} height={size.h} viewBox={`0 0 ${size.w} ${size.h}`} aria-hidden="true">
           <defs>
             <clipPath id={clipId}><rect x={PAD_L} y={PAD_T} width={plotW} height={mainH} /></clipPath>
@@ -1257,7 +1306,15 @@ export function PriceChart({ candles, kind, visible, intervalMs: candleMs, indic
             {measureLayer}
           </g>
 
-          <rect className="mk-hit" x={PAD_L} y={0} width={plotW} height={plotBottom} onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp} onPointerCancel={handleCancel} onLostPointerCapture={handleCancel} onPointerLeave={handleLeave} onDoubleClick={() => { if (tool === 'cursor' && !selected) resetView() }} />
+          {onEditDrawing && shownDrawings.map((drawing) => {
+            if (drawing.kind === 'fib' || !(drawing.style?.badge ?? (drawing.kind === 'hline'))) return null
+            const price = drawing.kind === 'hline' ? drawing.p1 : drawing.p2
+            const y = yOf(price)
+            if (y < PAD_T || y > PAD_T + mainH) return null
+            return <Badge key={drawing.id} x={PAD_L + plotW + 4} y={y} text={fmt.format(price)} anchor="start" tone={drawing.style?.color ?? 'var(--accent)'} />
+          })}
+
+          <rect className="mk-hit" x={PAD_L} y={0} width={plotW} height={plotBottom} onPointerDown={handleDown} onPointerMove={handleMove} onPointerUp={handleUp} onPointerCancel={handleCancel} onLostPointerCapture={handleCancel} onPointerLeave={handleLeave} onDoubleClick={handleDoubleClick} />
           {/* Swiping along an axis stretches or compresses it, as in the big trading apps. */}
           <rect className="mk-hit-axis is-y" x={PAD_L + plotW} y={0} width={Math.max(0, size.w - PAD_L - plotW)} height={PAD_T + mainH} onPointerDown={(event) => handleAxisDown('y', event)} onPointerMove={handleAxisMove} onPointerUp={handleAxisUp} onPointerCancel={handleAxisCancel} onLostPointerCapture={handleAxisCancel} />
           <rect className="mk-hit-axis is-x" x={PAD_L} y={plotBottom} width={plotW} height={Math.max(0, size.h - plotBottom)} onPointerDown={(event) => handleAxisDown('x', event)} onPointerMove={handleAxisMove} onPointerUp={handleAxisUp} onPointerCancel={handleAxisCancel} onLostPointerCapture={handleAxisCancel} />

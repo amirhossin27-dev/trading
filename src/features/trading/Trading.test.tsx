@@ -66,6 +66,56 @@ afterEach(() => {
 })
 
 describe('Trading', () => {
+  it('keeps the desktop list mounted while switching markets and languages, then restores the narrow layout', async () => {
+    let wide = true
+    const changes = new EventTarget()
+    vi.stubGlobal('matchMedia', (query: string) => ({
+      matches: query.includes('min-width') && wide,
+      addEventListener: changes.addEventListener.bind(changes),
+      removeEventListener: changes.removeEventListener.bind(changes),
+    }))
+    localStorage.setItem(storageKey, JSON.stringify({ tabs: ['hbar', 'btc'], active: 'hbar' }))
+    const { rerender } = render(<Trading language="en" />)
+    expect(screen.queryByRole('button', { name: /Open my markets/ })).toBeNull()
+    const list = screen.getByRole('tablist', { name: 'Markets' })
+    fireEvent.click(within(list).getByRole('tab', { name: /Bitcoin/ }))
+    expect(screen.getByRole('heading', { name: 'Bitcoin · BTC' })).toBeTruthy()
+    expect(screen.getByRole('tablist', { name: 'Markets' })).toBe(list)
+    rerender(<Trading language="de" />)
+    expect(screen.getByText('Marktkapitalisierung')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '1T' })).toBeTruthy()
+    act(() => { wide = false; changes.dispatchEvent(new Event('change')) })
+    expect(screen.getByRole('button', { name: /Meine Kurse öffnen/ })).toBeTruthy()
+    expect(screen.queryByText('Marktkapitalisierung')).toBeNull()
+    act(() => { wide = true; changes.dispatchEvent(new Event('change')) })
+    rerender(<Trading language="en" embedded />)
+    expect(screen.queryByText('Market capitalization')).toBeNull()
+  })
+
+  it('reopens a saved desktop line through Tools after an edit and a language switch', async () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }))
+    const line = { id: 'target', kind: 'hline', t1: start, t2: start, p1: 0.12, p2: 0.12 }
+    localStorage.setItem(storageKey, JSON.stringify({ drawings: { hbar: [line] } }))
+    const user = userEvent.setup()
+    const { rerender } = render(<Trading language="de" />)
+    await user.click(screen.getByRole('button', { name: 'Werkzeuge' }))
+    await user.click(screen.getByRole('button', { name: /Linie bearbeiten/i }))
+    let editor = screen.getByRole('dialog')
+    await user.click(within(editor).getByRole('tab', { name: 'Text' }))
+    const field = within(editor).getByRole('textbox')
+    await user.type(field, 'Niveau A')
+    await user.click(within(editor).getByRole('button', { name: /^ok$/i }))
+    await waitFor(() => expect(storedPrefs()).toMatchObject({ drawings: { hbar: [{ ...line, style: { text: 'Niveau A' } }] } }))
+    rerender(<Trading language="en" />)
+    await user.click(screen.getByRole('button', { name: 'Tools' }))
+    await user.click(screen.getByRole('button', { name: /Edit horizontal line/i }))
+    editor = screen.getByRole('dialog')
+    await user.click(within(editor).getByRole('tab', { name: 'Text' }))
+    expect((within(editor).getByRole('textbox') as HTMLTextAreaElement).value).toBe('Niveau A')
+    await user.click(within(editor).getByRole('button', { name: 'Cancel' }))
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Tools' }))
+  })
+
   it('offers history periods for candles in the full embed and restores automatic candle length when selected', async () => {
     localStorage.setItem(storageKey, JSON.stringify({ kind: 'candles', range: '1D', timeframe: 'D' }))
     render(<Trading language="en" embedded />)

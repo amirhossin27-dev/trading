@@ -1,5 +1,6 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { defaultLineStyle } from './lineStyle'
 import { PriceChart } from './PriceChart'
 import { tradingCopy } from './tradingCopy'
 import type { Tool } from './PriceChart'
@@ -326,6 +327,11 @@ describe('PriceChart time axis', () => {
 describe('PriceChart editing drawings', () => {
   const trend = { id: 't1', kind: 'trend' as const, t1: candles[40].t, p1: 150, t2: candles[80].t, p2: 180 }
   const hline = { id: 'h1', kind: 'hline' as const, t1: candles[50].t, p1: 160, t2: candles[50].t, p2: 160 }
+  const lineStyle = {
+    ...defaultLineStyle(),
+    color: '#123456', opacity: 60, width: 4, dash: 'dotted', badge: true, text: 'Support',
+    textColor: '#abcdef', textSize: 16, bold: true, italic: true, align: 'left', vertical: 'below',
+  } as const
   function withDrawing(drawing: typeof trend | typeof hline) {
     const chart = setup()
     chart.rerender(<PriceChart {...chart.props} drawings={[drawing]} />)
@@ -334,6 +340,77 @@ describe('PriceChart editing drawings', () => {
       fireEvent[type](chart.hit(), { pointerId: 9, pointerType: 'mouse', button: 0, clientX: x, clientY: y })
     return { ...chart, ends, mouse }
   }
+
+  it('opens the selected desktop line at the double-click position and with Enter, preserving zoom', () => {
+    const chart = withDrawing(hline)
+    const onEditDrawing = vi.fn()
+    chart.rerender(<PriceChart {...chart.props} drawings={[hline]} onEditDrawing={onEditDrawing} />)
+    fireEvent.wheel(chart.hit(), { deltaY: -100, clientX: 331 })
+    const zoomed = chart.picture()
+    const y = Number(document.querySelector('.mk-drawing line')!.getAttribute('y1'))
+    chart.mouse('pointerDown', 220, y)
+    chart.mouse('pointerUp', 220, y)
+    fireEvent.doubleClick(chart.hit(), { clientX: 220, clientY: y })
+    expect(onEditDrawing).toHaveBeenCalledExactlyOnceWith(hline)
+    expect(chart.picture()).toBe(zoomed)
+    fireEvent.keyDown(screen.getByRole('img'), { key: 'Enter' })
+    expect(onEditDrawing).toHaveBeenCalledTimes(2)
+    fireEvent.doubleClick(chart.hit(), { clientX: 220, clientY: y + 50 })
+    expect(onEditDrawing).toHaveBeenCalledTimes(2)
+    expect(chart.picture()).not.toBe(zoomed)
+  })
+
+  it('places styled captions on the correct end of reversed trends and paints their price badge on the axis', () => {
+    const chart = setup()
+    const drawing = { ...trend, t1: trend.t2, t2: trend.t1, style: lineStyle }
+    chart.rerender(<PriceChart {...chart.props} drawings={[drawing]} onEditDrawing={vi.fn()} />)
+    const line = document.querySelector<SVGLineElement>('.mk-drawing line')!
+    expect(line.style.stroke).toBe('rgb(18, 52, 86)')
+    expect(Number.parseFloat(line.style.strokeWidth)).toBe(4)
+    expect(line.style.strokeDasharray).not.toBe('')
+    expect(line.style.opacity).toBe('0.6')
+    const caption = screen.getByText('Support')
+    expect(caption.getAttribute('text-anchor')).toBe('start')
+    expect(Number(caption.getAttribute('x'))).toBeCloseTo(Number(line.getAttribute('x2')) + 3)
+    expect(Number(caption.getAttribute('y'))).toBeGreaterThan(Number(line.getAttribute('y2')))
+    expect(caption.style.fontWeight).toBe('bold')
+    expect(caption.style.fontStyle).toBe('italic')
+    expect(caption.style.fontSize).toBe('16px')
+    expect(caption.style.fill).toBe('rgb(171, 205, 239)')
+    const badge = Array.from(document.querySelectorAll('.mk-badge')).find((item) => item.textContent === '180.00')
+    expect(badge).toBeDefined()
+    expect(badge!.closest('[clip-path]')).toBeNull()
+    chart.rerender(<PriceChart {...chart.props} drawings={[{ ...drawing, style: { ...lineStyle, badge: false } }]} onEditDrawing={vi.fn()} />)
+    expect(Array.from(document.querySelectorAll('.mk-badge')).some((item) => item.textContent === '180.00')).toBe(false)
+  })
+
+  it('keeps separate lines of a multiline caption above the horizontal stroke', () => {
+    const chart = setup()
+    const drawing = { ...hline, style: { ...lineStyle, text: 'First\nSecond', vertical: 'above' as const } }
+    chart.rerender(<PriceChart {...chart.props} drawings={[drawing]} onEditDrawing={vi.fn()} />)
+    const caption = document.querySelector('.mk-drawing text')!
+    const rows = [...caption.querySelectorAll('tspan')]
+    expect(rows.map(row => row.textContent)).toEqual(['First', 'Second'])
+    expect(rows[0].getAttribute('x')).toBe(rows[1].getAttribute('x'))
+    expect(Number(rows[0].getAttribute('y'))).toBeLessThan(Number(rows[1].getAttribute('y')))
+    expect(Number(rows[1].getAttribute('y'))).toBeLessThan(Number(document.querySelector('.mk-drawing line')!.getAttribute('y1')))
+  })
+
+  it('excludes hidden lines from rendering and hit testing at the current interval', () => {
+    const chart = withDrawing(hline)
+    const y = Number(document.querySelector('.mk-drawing line')!.getAttribute('y1'))
+    const drawing = { ...hline, style: { ...lineStyle, visibility: { ...lineStyle.visibility, minutes: { enabled: true, min: 5, max: 10 } } } }
+    const onEditDrawing = vi.fn()
+    chart.rerender(<PriceChart {...chart.props} drawings={[drawing]} onEditDrawing={onEditDrawing} />)
+    expect(document.querySelector('.mk-drawing')).toBeNull()
+    chart.mouse('pointerDown', 220, y)
+    chart.mouse('pointerUp', 220, y)
+    fireEvent.doubleClick(chart.hit(), { clientX: 220, clientY: y })
+    expect(onEditDrawing).not.toHaveBeenCalled()
+    expect(document.querySelector('.mk-remove')).toBeNull()
+    chart.rerender(<PriceChart {...chart.props} intervalMs={300_000} drawings={[drawing]} onEditDrawing={onEditDrawing} />)
+    expect(screen.getByText('Support')).toBeTruthy()
+  })
 
   it('moves a whole trend line with the mouse and keeps its slope', () => {
     const chart = withDrawing(trend)

@@ -18,6 +18,14 @@ public static class Endpoints {
             return Run(async () => Results.Ok(await service.GetQuotesAsync(list, cancellationToken)));
         });
 
+        trading.MapGet("/statistics", (string? symbol, MarketDataService service, CancellationToken cancellationToken) =>
+        {
+            if (!MarketDataService.IsValidSymbol(symbol)) return Task.FromResult<IResult>(Results.BadRequest(new { error = "The symbol is not valid." }));
+            return Run(async () => await service.GetStatisticsAsync(symbol!, cancellationToken) is { } statistics
+                ? Results.Ok(statistics)
+                : Results.NotFound(new { error = "No statistics were found for this symbol." }));
+        });
+
         trading.MapGet("/candles", (string? symbol, string? interval, int? days, MarketDataService service, CancellationToken cancellationToken) =>
         {
             if (!MarketDataService.IsValidSymbol(symbol)) return Task.FromResult<IResult>(Results.BadRequest(new { error = "The symbol is not valid." }));
