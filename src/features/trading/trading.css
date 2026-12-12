@@ -1966,12 +1966,13 @@
 
 /* The list as its own screen: closing sits top left, the list menu and + keep their places. */
 .mk-watch-overlay .tr-overlay-panel {
-  padding-top: calc(6px + env(safe-area-inset-top, 0px));
+  --watch-header-top: var(--market-header-top, calc(6px + env(safe-area-inset-top, 0px)));
+  padding-top: var(--watch-header-top);
   padding-bottom: max(10px, calc(env(safe-area-inset-bottom, 0px) - 8px));
 }
 
 .mk-watch-overlay .tr-dialog-close {
-  top: calc(8px + env(safe-area-inset-top, 0px));
+  top: calc(var(--watch-header-top) + 2px);
   right: auto;
   left: max(12px, env(safe-area-inset-left, 0px));
 }

@@ -86,6 +86,7 @@ describe('Trading', () => {
     expect(screen.getByRole('button', { name: '1T' })).toBeTruthy()
     act(() => { wide = false; changes.dispatchEvent(new Event('change')) })
     expect(screen.getByRole('button', { name: /Meine Kurse öffnen/ })).toBeTruthy()
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByText('Marktkapitalisierung')).toBeNull()
     act(() => { wide = true; changes.dispatchEvent(new Event('change')) })
     rerender(<Trading language="en" embedded />)
@@ -124,12 +125,15 @@ describe('Trading', () => {
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('interval=1d&limit=365'))).toBe(true)
   })
 
-  it('opens the standalone watchlist as a modal, keeps the chart mounted and restores focus on Escape', async () => {
+  it('starts on the watchlist, keeps the chart mounted and restores focus after reopening', async () => {
     window.localStorage.setItem(storageKey, JSON.stringify({ kind: 'line', range: '1D', timeframe: 'D' }))
     const user = userEvent.setup()
     render(<Trading language="en" />)
     await waitFor(() => expect(document.querySelector('.mk-line')).toBeTruthy())
     const chart = document.querySelector('.mk-chart')
+    const initial = screen.getByRole('dialog', { name: 'My markets' })
+    expect(document.activeElement).toBe(within(initial).getByRole('button', { name: 'Close markets' }))
+    await user.keyboard('{Escape}')
     expect(screen.getByRole('button', { name: '1D' }).getAttribute('aria-pressed')).toBe('true')
     expect(screen.queryByRole('tablist', { name: 'Markets' })).toBeNull()
     const opener = screen.getByRole('button', { name: /Open my markets/ })
@@ -153,7 +157,6 @@ describe('Trading', () => {
     window.localStorage.setItem(storageKey, JSON.stringify({ tabs: ['hbar', 'btc'], active: 'hbar', kind: 'line' }))
     const user = userEvent.setup()
     render(<Trading language="en" />)
-    await user.click(screen.getByRole('button', { name: /Open my markets/ }))
     await user.click(screen.getByRole('tab', { name: /Bitcoin/ }))
     expect(screen.queryByRole('dialog', { name: 'My markets' })).toBeNull()
     expect(screen.getByRole('heading', { name: 'Bitcoin · BTC' })).toBeTruthy()
@@ -166,6 +169,7 @@ describe('Trading', () => {
     window.localStorage.removeItem(storageKey)
     const user = userEvent.setup()
     render(<Trading language="de" />)
+    await user.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
     const ranges = within(screen.getByRole('group', { name: 'Zeitraum' })).getAllByRole('button')
     expect(ranges.map((button) => button.textContent)).toEqual(['1T', '1W', '1M', '3M', '1J', 'Max'])
     await waitFor(() => expect(document.querySelector('.mk-candle')).toBeTruthy())
@@ -180,7 +184,6 @@ describe('Trading', () => {
   it('keeps the standalone list open after adding a market and shows the new row', async () => {
     const user = userEvent.setup()
     render(<Trading language="en" />)
-    await user.click(screen.getByRole('button', { name: /Open my markets/ }))
     await user.click(screen.getByRole('button', { name: 'Add market' }))
     await user.type(screen.getByRole('searchbox', { name: 'Search markets' }), 'bitcoin')
     await user.click(screen.getByRole('button', { name: /BTC\s+Bitcoin$/ }))
@@ -202,8 +205,6 @@ describe('Trading', () => {
     const user = userEvent.setup()
     render(<Trading language="en" />)
     await waitFor(() => expect(document.querySelector('.mk-line')).toBeTruthy())
-    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/trading/quotes'))).toBe(false)
-    await user.click(screen.getByRole('button', { name: /Open my markets/ }))
     expect(screen.getAllByRole('tab')).toHaveLength(120)
     // without IntersectionObserver the first 40 rows count as visible
     await waitFor(() => expect(fetchMock.mock.calls.some(([url]) => String(url).includes('TEST38'))).toBe(true))
@@ -213,6 +214,9 @@ describe('Trading', () => {
     expect(screen.queryByRole('button', { name: /more$/ })).toBeNull()
     const quoteCalls = fetchMock.mock.calls.filter(([url]) => String(url).includes('/api/trading/quotes'))
     expect(quoteCalls.every(([url]) => (new URL(String(url), 'http://localhost').searchParams.get('symbols') ?? '').split(',').length <= 20)).toBe(true)
+    fetchMock.mockClear()
+    await user.click(screen.getByRole('button', { name: 'Close markets' }))
+    expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/api/trading/quotes'))).toBe(false)
   })
 
   it('asks for the prices of the rows that the browser reports on screen', async () => {

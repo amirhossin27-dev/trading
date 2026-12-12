@@ -7,7 +7,7 @@ import { storageKey } from './marketPrefs'
 
 afterEach(() => { cleanup(); localStorage.clear(); delete window.APP_CONFIG; vi.unstubAllGlobals(); history.replaceState(null, '', location.pathname) })
 
-async function openAlarmChart(prefs: object) {
+async function openAlarmChart(prefs: object, fromNotification = false) {
   const base = 'https://test.supabase.co/functions/v1/trading-alerts'
   const id = 'ef218492-b23e-4c59-913a-f4ab522fa6b9'
   const event = { id, alarmId: id, asset: assetById('btc'), target: 110, currency: 'USD', observedPrice: 111, triggeredAt: '2026-11-16T12:00:00Z', acknowledgedAt: null }
@@ -23,12 +23,25 @@ async function openAlarmChart(prefs: object) {
     return Response.json(Array.from({ length: 336 }, (_, i) => [Date.UTC(2026, 0, 1) + i * 1_800_000, '100', '112', '99', '111', '10']))
   }))
   await new AlertClient(base).register()
+  if (fromNotification) history.replaceState(null, '', '?alert=' + id)
   render(<Trading language="de" />)
+  if (fromNotification) {
+    expect(screen.queryByRole('dialog', { name: 'Meine Kurse' })).toBeNull()
+    await waitFor(() => expect(document.querySelector('.mk-alarm-target')).toBeTruthy())
+    return
+  }
+  fireEvent.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
   await waitFor(() => expect(document.querySelector('.mk-line')).toBeTruthy())
   fireEvent.click(await screen.findByRole('button', { name: 'Alarme, 1 unbestätigte Meldung' }))
   fireEvent.click(await screen.findByRole('button', { name: 'BTC bei 110 USD im Chart öffnen' }))
   await waitFor(() => expect(document.querySelector('.mk-candle')).toBeTruthy())
 }
+
+it('opens a notification directly on the target chart without showing the startup list', async () => {
+  await openAlarmChart({ tabs: ['hbar', 'btc'], active: 'hbar', kind: 'line' }, true)
+  expect(screen.getByRole('heading', { name: 'Bitcoin · BTC' })).toBeTruthy()
+  expect(screen.queryByRole('dialog')).toBeNull()
+})
 
 it('opens the alarm market as weekly candles with the target, preserving the saved view until the user changes it', async () => {
   await openAlarmChart({ tabs: ['hbar', 'btc'], active: 'hbar', kind: 'line', range: '1Y', timeframe: 'auto', views: { btc: { kind: 'line', range: '1M', timeframe: 'auto' } } })

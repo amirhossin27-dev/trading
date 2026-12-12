@@ -42,6 +42,7 @@ describe('App header', () => {
 
   it('offers installation help in the browser and closes it again', async () => {
     await openApp()
+    fireEvent.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
     fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }))
     fireEvent.click(screen.getByRole('button', { name: 'Aufs iPhone' }))
     expect(screen.getByText('Als eigene App öffnen')).toBeTruthy()
@@ -51,6 +52,7 @@ describe('App header', () => {
 
   it('hides installation in standalone display mode while keeping language and appearance controls', async () => {
     await openApp({ standalone: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
     expect(screen.queryByRole('button', { name: 'Aufs iPhone' })).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }))
     expect(screen.getByRole('button', { name: 'Sprache wechseln' })).toBeTruthy()
@@ -59,11 +61,13 @@ describe('App header', () => {
 
   it('also detects an iPhone Home Screen launch through navigator.standalone', async () => {
     await openApp({ iosStandalone: true })
+    expect(screen.getByRole('dialog', { name: 'Meine Kurse' })).toBeTruthy()
     expect(screen.queryByRole('button', { name: 'Aufs iPhone' })).toBeNull()
   })
 
   it('keeps language and appearance settings usable and persistent in the installed app', async () => {
     await openApp({ iosStandalone: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
     fireEvent.click(screen.getByRole('button', { name: 'Einstellungen' }))
     fireEvent.click(screen.getByRole('button', { name: 'Sprache wechseln' }))
     expect(document.documentElement.lang).toBe('en')
@@ -76,12 +80,14 @@ describe('App header', () => {
 
   it.each(['?embed=1', '?embed=1&view=compact'])('keeps the header out of dashboard mode %s', async (query) => {
     await openApp({ href: '/' + query })
+    expect(screen.queryByRole('dialog')).toBeNull()
     expect(screen.queryByRole('banner')).toBeNull()
     expect(screen.queryByRole('button', { name: 'Aufs iPhone' })).toBeNull()
   })
 
   it('uses a compact market header and a bottom settings dialog with focus restoration', async () => {
     await openApp({ standalone: true })
+    fireEvent.click(screen.getByRole('button', { name: 'Kursliste schließen' }))
     expect(screen.queryByRole('heading', { name: 'Trading' })).toBeNull()
     expect(screen.queryByRole('button', { name: 'Sprache wechseln' })).toBeNull()
     const settings = screen.getByRole('button', { name: 'Einstellungen' })

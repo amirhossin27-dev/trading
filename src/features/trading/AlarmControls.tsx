@@ -29,8 +29,9 @@ const certainTestFailures = new Set(['subscription_required', 'subscription_conf
 /** How long the app waits for a test notification when the server could not confirm it in time. */
 const TEST_WAIT_MS = 60_000
 
-export function AlarmControls({ asset, currency, language, serviceUrl = alertServiceUrl(), onOpen }: {
+export function AlarmControls({ asset, currency, language, serviceUrl = alertServiceUrl(), onOpen, onNotification }: {
   asset: MarketAsset; currency: string; language: Language; serviceUrl?: string; onOpen: (event: AlertEvent) => void
+  onNotification?: () => void
 }) {
   const de = language === 'de'
   const client = useMemo(() => { try { return serviceUrl ? new AlertClient(serviceUrl) : null } catch { return null } }, [serviceUrl])
@@ -46,11 +47,13 @@ export function AlarmControls({ asset, currency, language, serviceUrl = alertSer
   const [direction, setDirection] = useState<'above' | 'below'>('above')
   const draftId = useRef<string | null>(null)
   const openRef = useRef(onOpen)
+  const notificationRef = useRef(onNotification)
   const alive = useRef(true)
   /** Set by the service worker's message once a test notification really reached this device. */
   const testArrived = useRef(false)
   const testTimer = useRef<number | null>(null)
   useEffect(() => { openRef.current = onOpen }, [onOpen])
+  useEffect(() => { notificationRef.current = onNotification }, [onNotification])
   useEffect(() => { draftId.current = null }, [asset.id, target, direction, currency])
   const textError = useCallback((value: unknown) => {
     const pair = messages[value instanceof AlertServiceError ? value.code : '']
@@ -93,6 +96,7 @@ export function AlarmControls({ asset, currency, language, serviceUrl = alertSer
     let cancelled = false
     const openEvent = async (id: unknown) => {
       if (typeof id !== 'string' || !alertIdPattern.test(id)) return
+      notificationRef.current?.()
       try {
         const inbox = await client.events()
         if (cancelled) return

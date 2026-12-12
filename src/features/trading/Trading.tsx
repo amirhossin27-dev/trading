@@ -10,7 +10,7 @@ import { MarketStatistics } from './MarketStatistics'
 import { LineEditor } from './LineEditor'
 import { Watchlist } from './Watchlist'
 import { AlarmControls } from './AlarmControls'
-import type { AlertEvent } from './alertService'
+import { alertIdPattern, type AlertEvent } from './alertService'
 import { indicatorColors } from './indicatorColors'
 import { PriceChart } from './PriceChart'
 import type { Tool } from './PriceChart'
@@ -111,7 +111,8 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
   const [alertView, setAlertView] = useState<(ChartView & { event: AlertEvent }) | null>(null)
   const [tool, setTool] = useState<Tool>('cursor')
   const [indicatorsOpen, setIndicatorsOpen] = useState(false)
-  const [watchOpen, setWatchOpen] = useState(false)
+  // The desktop list is already visible. A notification opens its own chart or error dialog.
+  const [watchOpen, setWatchOpen] = useState(() => !docked && !alertIdPattern.test(new URLSearchParams(location.search).get('alert') ?? ''))
   const [optionsOpen, setOptionsOpen] = useState(false)
   const [toolsOpen, setToolsOpen] = useState(false)
   const [retryCount, setRetryCount] = useState(0)
@@ -402,7 +403,7 @@ export function Trading({ language, embedded = false, settingsControl }: { langu
                 </div>}
               </div>
               {indicatorMenu}
-              <AlarmControls asset={asset} currency={asset.source === 'binance' ? 'USD' : quote?.currency ?? series?.currency ?? ''} language={language} onOpen={openAlarm} />
+              <AlarmControls asset={asset} currency={asset.source === 'binance' ? 'USD' : quote?.currency ?? series?.currency ?? ''} language={language} onOpen={openAlarm} onNotification={() => setWatchOpen(false)} />
               {settingsControl}
             </div>}
 
